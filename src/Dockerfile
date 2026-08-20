@@ -1,9 +1,64 @@
-FROM debian:trixie-slim
+# ByteExpress (Parcel 404) application image
+#
+# Design notes (see design.md / requirements 16.1-16.3, 17.1-17.3):
+#   - Runs the app under a non-root `appuser` (UID 1000).
+#   - The Signing_Key_Directory (/app/keys) is made read-only to appuser
+#     after entrypoint.sh generates the per-instance customer JWT key.
+#   - /app/data and /app/integrations are writable, non-root-owned
+#     runtime directories reset by entrypoint.sh on each boot by default.
+#   - The USER switch is intentionally NOT performed here — entrypoint.sh
+#     runs as root first (to fix up volume ownership / seed the Flask
+#     secret) and then execs Gunicorn as `appuser`.
+#   - Gunicorn is used as the production WSGI server; the Flask dev
+#     server is never used (Requirement 17.1).
 
-# Install netcat
-RUN apt-get update && apt-get install -y netcat && apt-get clean
+FROM python:3.11-slim
 
-EXPOSE 8080
+# gosu lets entrypoint.sh drop root privileges before exec'ing gunicorn
+# without introducing the TTY/signal-forwarding quirks of su/sudo.
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y gosu \
+    && rm -rf /var/lib/apt/lists/*
 
-# Simple netcat server that listens on port 8080 and echoes back any received data
-CMD ["nc", "-l", "-p", "8080", "-e", "/bin/cat"]
+# Create the unprivileged application user (Requirement 16.2).
+RUN groupadd --gid 1000 appuser \
+    && useradd --uid 1000 --gid appuser --no-create-home --shell /usr/sbin/nologin appuser
+
+WORKDIR /app
+
+# Install pinned Python dependencies (Requirement 17.3) before copying
+# the rest of the source so dependency layers are cached independently
+# of application code changes.
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+# Application source, templates, static assets, and the placeholder
+# signing-key directory. entrypoint.sh overwrites customer-v1.key at boot.
+COPY app.py auth.py database.py /app/
+COPY templates/ /app/templates/
+COPY static/ /app/static/
+COPY keys/ /app/keys/
+COPY entrypoint.sh /app/entrypoint.sh
+
+# Lock down the Signing_Key_Directory: read/execute only, owned by root,
+# so appuser can read the key file(s) but nothing can write into this
+# directory at runtime (Requirement 16.3).
+RUN chown -R root:root /app/keys \
+    && find /app/keys -type f -exec chmod 444 {} \; \
+    && chmod 555 /app/keys
+
+# Writable data/integration directories, owned by appuser. entrypoint.sh
+# resets their contents by default before Gunicorn starts so every CTF
+# boot begins from clean mutable state.
+RUN mkdir -p /app/data /app/integrations \
+    && chown -R appuser:appuser /app/data /app/integrations
+
+RUN sed -i 's/\r$//' /app/entrypoint.sh \
+    && chmod +x /app/entrypoint.sh \
+    && chown root:root /app/entrypoint.sh
+
+EXPOSE 5000
+
+# Intentionally no `USER appuser` here — entrypoint.sh starts as root to
+# perform first-run setup, then execs gunicorn as appuser.
+ENTRYPOINT ["/app/entrypoint.sh"]

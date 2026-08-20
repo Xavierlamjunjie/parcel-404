@@ -1,19 +1,22 @@
-services:
-  chall:
-    build:
-      context: ./src
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    networks:
-      - chall_net
-    read_only: true
-    cap_drop:
-      - ALL
-    ports:
-      - "8080:8080"
+# ByteExpress (Parcel 404) deployment.
+#
+# Each competing team is expected to receive its own isolated instance
+# of this compose stack. Mutable state is reset on each container boot by
+# default so a restarted challenge instance does not keep old accounts,
+# integration secrets, or JWT/session state. Set RESET_ON_BOOT=0 only for
+# local debugging when you intentionally want persistence.
+#
+# If FLAG is present in the shell or .env, Compose passes it through.
+# If it is absent, the app uses its built-in standardized development
+# flag: CYBLTZ2026{example_flag}.
 
-networks:
-  chall_net:
-    driver: bridge
-    # Prevent external access to the network
-    internal: true
+services:
+  web:
+    build: ./src
+    ports:
+      - "5000:5000"
+    environment:
+      - FLAG
+      - MANIFEST_SALT=${MANIFEST_SALT:-default_dev_salt_change_me}
+      - RESET_ON_BOOT=${RESET_ON_BOOT:-1}
+    restart: unless-stopped

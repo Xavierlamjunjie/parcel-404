@@ -1,0 +1,7 @@
+Flask==3.1.0
+PyJWT==2.9.0
+gunicorn==22.0.0
+Werkzeug==3.1.0
+pytest==8.3.4
+hypothesis==6.123.17
+requests==2.32.3
