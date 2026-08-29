@@ -1,4 +1,3 @@
-import hashlib
 import os
 import secrets
 import sqlite3
@@ -10,23 +9,23 @@ from werkzeug.security import generate_password_hash
 APP_ROOT = Path(__file__).resolve().parent
 CONTAINER_ROOT = Path("/app")
 DEFAULT_DB_PATH = str(CONTAINER_ROOT / "data" / "byteexpress.sqlite3") if CONTAINER_ROOT.exists() else str(APP_ROOT / "data" / "byteexpress.sqlite3")
-DEFAULT_INTEGRATION_DIR = str(CONTAINER_ROOT / "integrations") if CONTAINER_ROOT.exists() else str(APP_ROOT / "integrations")
+DEFAULT_INTEGRATION_DIR = str(CONTAINER_ROOT / "keys" / "integrations") if CONTAINER_ROOT.exists() else str(APP_ROOT / "keys" / "integrations")
 DEFAULT_FLAG = "CYBLTZ2026{example_flag}"
-DEFAULT_MANIFEST_SALT = "default_dev_salt_change_me"
 
 
+# (tracking, status, classification, sender, recipient, contents, handled_by)
 SEED_PARCELS = [
-    ("CYB-392", "delivered", "Manual review completed", "STANDARD", "ByteExpress Intake", "Case Review", None, "dispatcher", None),
-    ("CYB-400", "rejected", "Robert'); DROP TABLE parcels;--", "STANDARD", "Legacy Client", "Sorting Desk", None, None, None),
-    ("CYB-401", "investigation", "Unauthorized", "PRIORITY", "Unknown", "Security Review", None, None, None),
-    ("CYB-403", "investigation", "Forbidden", "PRIORITY", "Access Control", "Dispatch Review", None, None, None),
-    ("CYB-404", "lost", "???", "SEALED", "CYBERBLITZ", "CLASSIFIED", DEFAULT_FLAG, None, None),
-    ("CYB-405", "returned", "Method Not Allowed", "STANDARD", "QA Lab", "Sender", None, None, None),
-    ("CYB-418", "delivered", "Ceramic teapot", "STANDARD", "Kitchenware Co", "Break Room", None, None, None),
-    ("CYB-451", "sorting", "Unavailable for legal reasons", "STANDARD", "Records", "Legal Hold", None, None, None),
-    ("CYB-500", "delivered", "Returned due to internal error", "STANDARD", "Ops Desk", "Archive", None, None, None),
-    ("CYB-502", "in_transit", "Upstream carrier timeout", "PRIORITY", "Partner Carrier", "ByteExpress Hub", None, None, None),
-    ("CYB-1337", "delivered", "Keyboard switches", "STANDARD", "Parts Vendor", "Build Desk", None, None, None),
+    ("CYB-392", "delivered", "STANDARD", "ByteExpress Intake", "Case Review", None, "dispatcher"),
+    ("CYB-400", "rejected", "STANDARD", "Legacy Client", "Sorting Desk", None, None),
+    ("CYB-401", "investigation", "PRIORITY", "Unknown", "Security Review", None, None),
+    ("CYB-403", "investigation", "PRIORITY", "Access Control", "Dispatch Review", None, None),
+    ("CYB-404", "lost", "SEALED", "CYBERBLITZ", "CLASSIFIED", DEFAULT_FLAG, None),
+    ("CYB-405", "returned", "STANDARD", "QA Lab", "Sender", None, None),
+    ("CYB-418", "delivered", "STANDARD", "Kitchenware Co", "Break Room", None, None),
+    ("CYB-451", "sorting", "STANDARD", "Records", "Legal Hold", None, None),
+    ("CYB-500", "delivered", "STANDARD", "Ops Desk", "Archive", None, None),
+    ("CYB-502", "in_transit", "PRIORITY", "Partner Carrier", "ByteExpress Hub", None, None),
+    ("CYB-1337", "delivered", "STANDARD", "Parts Vendor", "Build Desk", None, None),
 ]
 
 
@@ -53,10 +52,6 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
-def _manifest_id(salt: str) -> str:
-    return hashlib.sha256((salt + "CYB-404").encode()).hexdigest()[:10]
-
-
 def _create_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(
         """
@@ -72,13 +67,11 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             tracking TEXT UNIQUE NOT NULL,
             owner TEXT,
             status TEXT NOT NULL,
-            description TEXT,
             classification TEXT,
             sender TEXT,
             recipient TEXT,
             contents TEXT,
-            handled_by TEXT,
-            manifest_id TEXT
+            handled_by TEXT
         );
 
         CREATE TABLE IF NOT EXISTS integrations (
@@ -99,26 +92,25 @@ def _seed(conn: sqlite3.Connection) -> None:
         ("dispatcher", generate_password_hash(random_password)),
     )
 
-    for tracking, status, description, classification, sender, recipient, contents, handled_by, manifest_id in SEED_PARCELS:
+    for tracking, status, classification, sender, recipient, contents, handled_by in SEED_PARCELS:
         conn.execute(
             """
             INSERT OR IGNORE INTO parcels
-                (tracking, owner, status, description, classification, sender, recipient, contents, handled_by, manifest_id)
-            VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+                (tracking, owner, status, classification, sender, recipient, contents, handled_by)
+            VALUES (?, NULL, ?, ?, ?, ?, ?, ?)
             """,
-            (tracking, status, description, classification, sender, recipient, contents, handled_by, manifest_id),
+            (tracking, status, classification, sender, recipient, contents, handled_by),
         )
 
 
-def refresh_flag_and_manifest(flag: str | None = None, manifest_salt: str | None = None, conn: sqlite3.Connection | None = None) -> None:
+def refresh_flag(flag: str | None = None, conn: sqlite3.Connection | None = None) -> None:
     own_conn = conn is None
     conn = conn or connect()
     try:
         flag = flag if flag is not None else (os.environ.get("FLAG") or DEFAULT_FLAG)
-        manifest_salt = manifest_salt if manifest_salt is not None else (os.environ.get("MANIFEST_SALT") or DEFAULT_MANIFEST_SALT)
         conn.execute(
-            "UPDATE parcels SET contents = ?, manifest_id = ? WHERE tracking = ?",
-            (flag, _manifest_id(manifest_salt), "CYB-404"),
+            "UPDATE parcels SET contents = ? WHERE tracking = ?",
+            (flag, "CYB-404"),
         )
         if own_conn:
             conn.commit()
@@ -152,7 +144,7 @@ def init_db() -> None:
     with connect() as conn:
         _create_schema(conn)
         _seed(conn)
-        refresh_flag_and_manifest(conn=conn)
+        refresh_flag(conn=conn)
         reconcile_integrations(conn=conn)
         conn.commit()
 
@@ -192,7 +184,7 @@ def get_parcel(tracking: str, conn: sqlite3.Connection | None = None):
     try:
         return conn.execute(
             """
-            SELECT tracking, owner, status, description, classification, sender, recipient, handled_by
+            SELECT tracking, owner, status, classification, sender, recipient, handled_by
             FROM parcels
             WHERE tracking = ? AND status != 'lost'
             """,
@@ -203,11 +195,23 @@ def get_parcel(tracking: str, conn: sqlite3.Connection | None = None):
             conn.close()
 
 
-def get_parcel_by_manifest_id(manifest_id: str, conn: sqlite3.Connection | None = None):
+def get_parcel_full(tracking: str, conn: sqlite3.Connection | None = None):
     own_conn = conn is None
     conn = conn or connect()
     try:
-        return conn.execute("SELECT * FROM parcels WHERE manifest_id = ?", (manifest_id,)).fetchone()
+        return conn.execute("SELECT * FROM parcels WHERE tracking = ?", (tracking,)).fetchone()
+    finally:
+        if own_conn:
+            conn.close()
+
+
+def get_parcel_counts_by_status(conn: sqlite3.Connection | None = None):
+    own_conn = conn is None
+    conn = conn or connect()
+    try:
+        return conn.execute(
+            "SELECT status, COUNT(*) AS n FROM parcels GROUP BY status ORDER BY status"
+        ).fetchall()
     finally:
         if own_conn:
             conn.close()

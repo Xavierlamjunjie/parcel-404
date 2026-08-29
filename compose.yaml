@@ -17,6 +17,5 @@ services:
       - "5000:5000"
     environment:
       - FLAG
-      - MANIFEST_SALT=${MANIFEST_SALT:-default_dev_salt_change_me}
       - RESET_ON_BOOT=${RESET_ON_BOOT:-1}
     restart: unless-stopped

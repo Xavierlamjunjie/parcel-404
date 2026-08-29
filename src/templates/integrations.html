@@ -7,7 +7,7 @@
   <form id="integration-form">
     <div class="form-grid">
       <label for="name">Name</label>
-      <input id="name" name="name" pattern="[a-z0-9_-]{3,32}" required>
+      <input id="name" name="name" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,47}" maxlength="48" required>
       <label for="webhook_url">Webhook URL</label>
       <input id="webhook_url" name="webhook_url" required>
       <label for="secret">Signing Secret</label>

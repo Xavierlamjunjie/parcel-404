@@ -13,10 +13,13 @@ import auth
 import database
 
 
-INTEGRATION_NAME_RE = re.compile(r"^[a-z0-9_-]{3,32}$")
+INTEGRATION_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
+# Defence-in-depth: the integration name becomes a path segment under the key
+# directory, so reject anything that could alter the resolved path regardless of
+# what the regex above permits.
+INTEGRATION_NAME_FORBIDDEN = ("/", "\\", "..", "\x00")
 ACTIVE_STATUSES = ("sorting", "investigation", "in_transit")
 KNOWN_STATUSES = {"sorting", "investigation", "in_transit", "delivered", "returned", "rejected", "lost"}
-STATUS_CATALOG = ("active", "sorting", "investigation", "in_transit", "delivered", "returned", "rejected", "lost")
 
 # The entrypoint.sh script (run as root at container startup) generates this
 # file so that the Flask session-signing secret is stable across gunicorn
@@ -108,7 +111,7 @@ def login():
         user = database.get_user(username) if username else None
 
         if user is not None and check_password_hash(user["password_hash"], password):
-            token = auth.issue_token(username, role="staff" if bool(user["is_staff"]) else "customer")
+            token = auth.issue_token(username)
             response = make_response(redirect(url_for("account")))
             response.set_cookie("token", token, httponly=True, samesite="Lax", path="/")
             return response
@@ -163,7 +166,7 @@ def create_integration():
     webhook_url = str(data.get("webhook_url", ""))
     secret = str(data.get("secret", "")).strip()
 
-    if not INTEGRATION_NAME_RE.fullmatch(name):
+    if not INTEGRATION_NAME_RE.fullmatch(name) or any(bad in name for bad in INTEGRATION_NAME_FORBIDDEN):
         return jsonify({"error": "Invalid integration name."}), 400
     if not secret or len(secret) > 128:
         return jsonify({"error": "Invalid integration secret."}), 400
@@ -201,39 +204,36 @@ def faq():
     return render_template("faq.html")
 
 
-@app.route("/robots.txt", methods=["GET"])
-def robots_txt():
-    return "User-agent: *\nDisallow: /admin\n", 200, {"Content-Type": "text/plain; charset=utf-8"}
-
-
-@app.route("/admin", methods=["GET"])
-def admin_decoy():
-    return render_template("admin.html")
-
-
 @app.route("/staff", methods=["GET"])
 def staff():
     # Any authenticated user (customer or staff) can view the console shell
     # and its static assets -- this mirrors /settings/integrations, which is
     # likewise viewable by any logged-in customer while the underlying data
-    # endpoint enforces the real authorization boundary. The data itself
-    # (/api/dispatch/parcels, /api/dispatch/manifests/<id>) still requires
-    # auth.require_staff(), so viewing this page grants no extra access.
+    # endpoints enforce the real authorization boundary. The data itself
+    # (/api/dispatch/queues, /api/dispatch/parcels, /api/dispatch/manifests/<tracking>)
+    # still requires auth.require_staff(), so viewing this page grants no extra access.
     auth.require_user()
     return render_template("staff.html")
 
 
 def _dispatch_parcel(row):
-    manifest = f"/api/dispatch/manifests/{row['manifest_id']}" if row["manifest_id"] else None
     return {
         "tracking": row["tracking"],
         "status": row["status"],
         "classification": row["classification"],
-        "description": row["description"],
         "sender": row["sender"],
         "recipient": row["recipient"],
-        "manifest": manifest,
+        "manifest": f"/api/dispatch/manifests/{row['tracking']}",
     }
+
+
+@app.route("/api/dispatch/queues", methods=["GET"])
+def dispatch_queues():
+    auth.require_staff()
+    return jsonify([
+        {"queue": row["status"], "count": row["n"]}
+        for row in database.get_parcel_counts_by_status()
+    ])
 
 
 @app.route("/api/dispatch/parcels", methods=["GET"])
@@ -246,18 +246,24 @@ def dispatch_parcels():
         rows = database.get_parcels_by_status(status)
     else:
         rows = []
-    response = jsonify([_dispatch_parcel(row) for row in rows])
-    response.headers["X-Dispatch-Status-Catalog"] = ", ".join(STATUS_CATALOG)
-    return response
+    return jsonify([_dispatch_parcel(row) for row in rows])
 
 
-@app.route("/api/dispatch/manifests/<manifest_id>", methods=["GET"])
-def dispatch_manifest(manifest_id):
+@app.route("/api/dispatch/manifests/<tracking>", methods=["GET"])
+def dispatch_manifest(tracking):
     auth.require_staff()
-    row = database.get_parcel_by_manifest_id(manifest_id)
+    row = database.get_parcel_full(tracking.strip().upper())
     if row is None:
         abort(404)
-    return jsonify({key: row[key] for key in row.keys()})
+    return jsonify({
+        "tracking": row["tracking"],
+        "status": row["status"],
+        "classification": row["classification"],
+        "sender": row["sender"],
+        "recipient": row["recipient"],
+        "handled_by": row["handled_by"],
+        "contents": row["contents"],
+    })
 
 
 def _wants_json() -> bool:

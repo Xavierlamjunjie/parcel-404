@@ -11,16 +11,11 @@ import database
 APP_ROOT = Path(__file__).resolve().parent
 CONTAINER_ROOT = Path("/app")
 DEFAULT_KEY_DIR = str(CONTAINER_ROOT / "keys") if CONTAINER_ROOT.exists() else str(APP_ROOT / "keys")
-DEFAULT_INTEGRATION_DIR = str(CONTAINER_ROOT / "integrations") if CONTAINER_ROOT.exists() else str(APP_ROOT / "integrations")
 AUDIENCE = "byteexpress"
 
 
 def key_dir() -> Path:
     return Path(os.environ.get("BYTEEXPRESS_KEY_DIR", DEFAULT_KEY_DIR)).resolve()
-
-
-def integration_dir() -> Path:
-    return Path(os.environ.get("BYTEEXPRESS_INTEGRATION_DIR", DEFAULT_INTEGRATION_DIR)).resolve()
 
 
 def _is_relative_to(path: Path, base: Path) -> bool:
@@ -32,18 +27,20 @@ def _is_relative_to(path: Path, base: Path) -> bool:
 
 
 def _read_key_for_kid(kid) -> str:
+    # Carrier integration secrets live in <key_dir>/integrations/<id>/<name>.key,
+    # so a single containment check covers both the built-in customer key and
+    # customer-provisioned integration keys.
     path = (key_dir() / f"{kid}.key").resolve()
-    if not (_is_relative_to(path, key_dir()) or _is_relative_to(path, integration_dir())):
+    if not _is_relative_to(path, key_dir()):
         raise ValueError("key path outside allowed directories")
     with open(path, "r") as f:
         return f.read().strip()
 
 
-def issue_token(username: str, role: str = "customer") -> str:
+def issue_token(username: str) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": username.lower(),
-        "role": role,
         "aud": AUDIENCE,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=1)).timestamp()),

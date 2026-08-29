@@ -16,15 +16,16 @@
         <h2>{{ parcel.tracking }}</h2>
         <span class="badge">{{ parcel.status }}</span>
       </div>
-      <p>{{ parcel.description }}</p>
       <dl class="definition-grid">
         <div><dt>Sender</dt><dd>{{ parcel.sender }}</dd></div>
         <div><dt>Recipient</dt><dd>{{ parcel.recipient }}</dd></div>
       </dl>
-      <h3>Handling History</h3>
-      <ol>
-        <li>{{ parcel.description }}{% if parcel.handled_by %}. Handled by: {{ parcel.handled_by }}{% endif %}</li>
-      </ol>
+      {% if parcel.handled_by %}
+        <h3>Handling History</h3>
+        <ol>
+          <li>Handled by: {{ parcel.handled_by }}</li>
+        </ol>
+      {% endif %}
     </div>
   {% elif tracking %}
     <p class="empty">{{ message }}</p>

@@ -25,7 +25,7 @@ Do not commit the actual flag to the repository. If `FLAG` is unset, the applica
 
 - Inspect the client-side code used by the dispatch console.
 - Carrier integrations create signing references and secrets. Consider where those values are used during authentication.
-- The dispatch endpoint supports more statuses than the visible interface shows.
+- The dispatch console lists every queue it can load, including ones the routine status dropdown never mentions.
 
 ## Author
 
