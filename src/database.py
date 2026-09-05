@@ -38,8 +38,10 @@ def integration_dir() -> Path:
 
 
 def integration_key_path(key_id: str) -> Path:
+    # key_id already ends in .key (e.g. "integrations/1/test.key"); the same
+    # value is used verbatim as the JWT kid, so no suffix is added here.
     relative = key_id.removeprefix("integrations/")
-    return (integration_dir() / f"{relative}.key").resolve()
+    return (integration_dir() / relative).resolve()
 
 
 def connect() -> sqlite3.Connection:

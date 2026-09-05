@@ -1,12 +1,12 @@
 # Parcel 404 Solution Walkthrough
 
 This challenge is solved by abusing the JWT `kid` header. ByteExpress signs normal
-customer tokens with `/app/keys/customer-v1.key`, but verification takes the `kid`
-from the token and resolves it as a key file path under `/app/keys`. The carrier
-integration feature lets a customer write an attacker-controlled signing secret to
-`/app/keys/integrations/<id>/<name>.key`, so the player can point `kid` at that file,
-sign their own token, impersonate the internal `dispatcher` account, and read the
-lost parcel manifest.
+customer tokens with `/app/keys/authentication/v1/customer.key`, but verification
+takes the `kid` from the token and resolves it as a `.key` file path under
+`/app/keys`. The carrier integration feature lets a customer write an
+attacker-controlled signing secret to `/app/keys/integrations/<id>/<name>.key`, so
+the player can point `kid` at that file, sign their own token, impersonate the
+internal `dispatcher` account, and read the lost parcel manifest.
 
 ## Manual Path
 
@@ -120,7 +120,7 @@ Signing Secret: a
 After creation, the page lists a **Signing Reference**. It will look like:
 
 ```text
-integrations/1/test
+integrations/1/test.key
 ```
 
 The number may be different on your instance. Use the exact value your page shows.
@@ -139,19 +139,20 @@ A normal customer JWT has a header like:
 ```json
 {
   "alg": "HS256",
-  "kid": "customer-v1",
+  "kid": "authentication/v1/customer.key",
   "typ": "JWT"
 }
 ```
 
-The server verifies that token by loading the key file:
+Notice the `kid` is a path to a `.key` file. The server loads exactly that file
+(relative to its key directory `/app/keys`) to verify the token:
 
 ```text
-/app/keys/customer-v1.key
+/app/keys/authentication/v1/customer.key
 ```
 
-The vulnerable code appends `.key` to whatever `kid` you send and loads that file, as
-long as it resolves inside `/app/keys`. Carrier integration secrets are stored at:
+The value is used verbatim -- it must resolve inside `/app/keys` and end in `.key`.
+Carrier integration secrets are stored the same way:
 
 ```text
 /app/keys/integrations/<id>/<name>.key
@@ -160,7 +161,7 @@ long as it resolves inside `/app/keys`. Carrier integration secrets are stored a
 so a `kid` equal to your Signing Reference, e.g.:
 
 ```text
-integrations/1/test
+integrations/1/test.key
 ```
 
 resolves to:
@@ -170,7 +171,8 @@ resolves to:
 ```
 
 which contains the Signing Secret you chose. You can now sign a token the server
-will accept.
+will accept. (Point `kid` at a file that does not exist and the server tells you
+`KID <path> not found`, confirming it resolves the `kid` as a key file path.)
 
 ### 6. Forge The Dispatcher Token
 
@@ -179,7 +181,7 @@ Header:
 ```json
 {
   "alg": "HS256",
-  "kid": "integrations/1/test",
+  "kid": "integrations/1/test.key",
   "typ": "JWT"
 }
 ```
@@ -207,10 +209,10 @@ mismatch, `iat` in the future, `exp` already expired.
 You can use https://jwt.io, or generate it locally:
 
 ```powershell
-python -c "import jwt,time; print(jwt.encode({'sub':'dispatcher','aud':'byteexpress','iat':int(time.time())-60,'exp':1990000000}, 'a', algorithm='HS256', headers={'kid':'integrations/1/test','typ':'JWT'}))"
+python -c "import jwt,time; print(jwt.encode({'sub':'dispatcher','aud':'byteexpress','iat':int(time.time())-60,'exp':1990000000}, 'a', algorithm='HS256', headers={'kid':'integrations/1/test.key','typ':'JWT'}))"
 ```
 
-Replace `a` with your Signing Secret and `integrations/1/test` with your Signing
+Replace `a` with your Signing Secret and `integrations/1/test.key` with your Signing
 Reference.
 
 ### 7. Replace The Browser Cookie

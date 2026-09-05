@@ -175,7 +175,7 @@ def create_integration():
     try:
         with database.connect() as conn:
             integration_id = database.create_integration(payload["sub"], name, webhook_url, conn=conn)
-            key_id = f"integrations/{integration_id}/{name}"
+            key_id = f"integrations/{integration_id}/{name}.key"
             key_path = database.integration_key_path(key_id)
             key_path.parent.mkdir(parents=True, exist_ok=True)
             key_path.write_text(secret, encoding="utf-8")
@@ -272,6 +272,10 @@ def _wants_json() -> bool:
 
 @app.errorhandler(401)
 def unauthorized(error):
+    # A custom response (e.g. the "KID <path> not found" message from
+    # auth.require_user) is passed through unchanged.
+    if isinstance(error, HTTPException) and error.response is not None:
+        return error.response
     message = "Authentication required."
     if _wants_json():
         return jsonify({"error": message}), 401

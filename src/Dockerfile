@@ -35,7 +35,8 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 # Application source, templates, static assets, and the placeholder
-# signing-key directory. entrypoint.sh overwrites customer-v1.key at boot.
+# signing-key directory. entrypoint.sh overwrites
+# authentication/v1/customer.key at boot.
 COPY app.py auth.py database.py /app/
 COPY templates/ /app/templates/
 COPY static/ /app/static/
@@ -49,7 +50,7 @@ COPY entrypoint.sh /app/entrypoint.sh
 # secrets there.
 RUN chown -R root:root /app/keys \
     && find /app/keys -type f -exec chmod 444 {} \; \
-    && chmod 555 /app/keys \
+    && find /app/keys -type d -exec chmod 555 {} \; \
     && mkdir -p /app/keys/integrations \
     && chown appuser:appuser /app/keys/integrations \
     && chmod 755 /app/keys/integrations

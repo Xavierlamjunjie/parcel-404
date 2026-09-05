@@ -12,8 +12,8 @@
 #   2. Ensure /app/data and /app/keys/integrations exist with correct
 #      ownership (the latter is the appuser-writable exception inside the
 #      otherwise read-only key directory).
-#   3. Generate /app/keys/customer-v1.key so the legitimate JWT signing
-#      key is per-instance and not recoverable from source.
+#   3. Generate /app/keys/authentication/v1/customer.key so the legitimate
+#      JWT signing key is per-instance and not recoverable from source.
 #   4. Generate /app/data/flask_secret, separate from the JWT `token`
 #      cookie mechanism.
 #   5. Hand off to Gunicorn as `appuser`.
@@ -23,7 +23,7 @@ set -e
 DATA_DIR="/app/data"
 KEY_DIR="/app/keys"
 INTEGRATIONS_DIR="${KEY_DIR}/integrations"
-CUSTOMER_KEY_FILE="${KEY_DIR}/customer-v1.key"
+CUSTOMER_KEY_FILE="${KEY_DIR}/authentication/v1/customer.key"
 FLASK_SECRET_FILE="${DATA_DIR}/flask_secret"
 RESET_ON_BOOT="${RESET_ON_BOOT:-1}"
 
@@ -40,9 +40,14 @@ chmod 755 "${INTEGRATIONS_DIR}"
 # Generate the legitimate JWT signing key at runtime. This prevents a
 # player who has source or image access from using the baked development
 # key to skip the intended carrier-integration step.
+mkdir -p "$(dirname "${CUSTOMER_KEY_FILE}")"
 python3 -c "import secrets; print(secrets.token_hex(32))" > "${CUSTOMER_KEY_FILE}"
-chown root:root "${CUSTOMER_KEY_FILE}"
-chmod 444 "${CUSTOMER_KEY_FILE}"
+# Lock down the customer key subtree (authentication/...): root-owned,
+# files read-only, directories traverse-only. It must stay outside the
+# appuser-writable integrations/ exception.
+chown -R root:root "${KEY_DIR}/authentication"
+find "${KEY_DIR}/authentication" -type f -exec chmod 444 {} \;
+find "${KEY_DIR}/authentication" -type d -exec chmod 555 {} \;
 # Read/execute only for /app/keys itself; the integrations/ subdirectory
 # keeps its own appuser-writable mode set just above.
 chmod 555 "${KEY_DIR}"
